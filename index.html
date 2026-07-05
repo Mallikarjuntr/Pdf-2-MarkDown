@@ -1,0 +1,1450 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Inkdown — PDF to Markdown, instantly</title>
+<meta name="description" content="Drop a PDF, get clean Markdown back. 100% in your browser — nothing is ever uploaded." />
+
+<!-- Fonts: Inter (UI/display) + JetBrains Mono (code/markdown utility face) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,500&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<!-- PDF.js for client-side PDF text extraction -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<style>
+/* ============================================================
+   DESIGN TOKENS
+   ============================================================ */
+:root{
+  /* dark (default) */
+  --bg: #0A0A0F;
+  --bg-soft: #100F18;
+  --surface: rgba(255,255,255,0.045);
+  --surface-strong: rgba(255,255,255,0.07);
+  --border: rgba(255,255,255,0.09);
+  --border-strong: rgba(255,255,255,0.16);
+  --text: #F5F5F8;
+  --text-muted: #9B9AB3;
+  --text-faint: #6B6A82;
+
+  --grad-1: #7C5CFF;
+  --grad-2: #34E0C4;
+  --accent: #7C5CFF;
+  --accent-2: #34E0C4;
+  --accent-pink: #FF6FB0;
+  --danger: #FF5C7A;
+  --success: #34E0C4;
+
+  --gradient-brand: linear-gradient(135deg, var(--grad-1) 0%, var(--accent-pink) 52%, var(--grad-2) 100%);
+  --gradient-soft: linear-gradient(135deg, rgba(124,92,255,0.18), rgba(52,224,196,0.10));
+
+  --shadow-sm: 0 2px 8px rgba(0,0,0,0.25);
+  --shadow-md: 0 12px 32px rgba(0,0,0,0.35);
+  --shadow-lg: 0 24px 64px rgba(0,0,0,0.45);
+  --shadow-glow: 0 0 0 1px rgba(124,92,255,0.25), 0 18px 50px -10px rgba(124,92,255,0.35);
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+
+  --font-display: 'Inter', -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --ease: cubic-bezier(.16,.84,.32,1);
+  --container: 1180px;
+}
+
+html[data-theme="light"]{
+  --bg: #F6F5FB;
+  --bg-soft: #FFFFFF;
+  --surface: rgba(20,20,30,0.035);
+  --surface-strong: rgba(20,20,30,0.06);
+  --border: rgba(20,20,30,0.09);
+  --border-strong: rgba(20,20,30,0.16);
+  --text: #15141F;
+  --text-muted: #5C5A75;
+  --text-faint: #8B8AA0;
+  --shadow-sm: 0 2px 8px rgba(20,20,40,0.06);
+  --shadow-md: 0 12px 32px rgba(20,20,40,0.10);
+  --shadow-lg: 0 24px 64px rgba(20,20,40,0.14);
+  --shadow-glow: 0 0 0 1px rgba(124,92,255,0.18), 0 18px 50px -10px rgba(124,92,255,0.25);
+}
+
+*{ margin:0; padding:0; box-sizing:border-box; }
+html{ scroll-behavior:smooth; }
+body{
+  font-family:var(--font-display);
+  background:var(--bg);
+  color:var(--text);
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+  transition:background .4s var(--ease), color .4s var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce){
+  *{ animation-duration:.001ms !important; animation-iteration-count:1 !important; transition-duration:.001ms !important; scroll-behavior:auto !important; }
+}
+
+::selection{ background:var(--accent); color:#fff; }
+
+a{ color:inherit; text-decoration:none; }
+button{ font-family:inherit; }
+
+::-webkit-scrollbar{ width:10px; height:10px; }
+::-webkit-scrollbar-track{ background:transparent; }
+::-webkit-scrollbar-thumb{ background:var(--border-strong); border-radius:10px; }
+
+.wrap{ max-width:var(--container); margin:0 auto; padding:0 28px; }
+
+/* Ambient background glow */
+.bg-aurora{
+  position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none;
+}
+.bg-aurora span{
+  position:absolute; border-radius:50%; filter:blur(90px); opacity:.55;
+}
+.bg-aurora span:nth-child(1){ width:560px; height:560px; background:var(--grad-1); top:-180px; left:-120px; opacity:.28; }
+.bg-aurora span:nth-child(2){ width:520px; height:520px; background:var(--grad-2); top:120px; right:-160px; opacity:.18; }
+.bg-aurora span:nth-child(3){ width:420px; height:420px; background:var(--accent-pink); bottom:-180px; left:38%; opacity:.14; }
+html[data-theme="light"] .bg-aurora span{ opacity:.16; filter:blur(110px); }
+
+/* ============================================================
+   NAVBAR
+   ============================================================ */
+.nav{
+  position:sticky; top:0; z-index:100;
+  display:flex; align-items:center; justify-content:space-between;
+  padding:18px 28px;
+  backdrop-filter:blur(16px) saturate(140%);
+  -webkit-backdrop-filter:blur(16px) saturate(140%);
+  background:color-mix(in srgb, var(--bg) 70%, transparent);
+  border-bottom:1px solid var(--border);
+}
+.nav-inner{ max-width:var(--container); margin:0 auto; width:100%; display:flex; align-items:center; justify-content:space-between; }
+.logo{ display:flex; align-items:center; gap:10px; font-weight:800; font-size:1.05rem; letter-spacing:-0.02em; }
+.logo-mark{
+  width:30px; height:30px; border-radius:9px; flex-shrink:0;
+  background:var(--gradient-brand);
+  display:flex; align-items:center; justify-content:center;
+  box-shadow:var(--shadow-sm);
+}
+.logo-mark svg{ width:16px; height:16px; }
+.nav-actions{ display:flex; align-items:center; gap:10px; }
+
+.badge{
+  display:inline-flex; align-items:center; gap:6px;
+  font-size:.72rem; font-weight:600; letter-spacing:.02em;
+  padding:6px 12px; border-radius:99px;
+  background:var(--surface); border:1px solid var(--border); color:var(--text-muted);
+}
+.badge .dot{ width:6px; height:6px; border-radius:50%; background:var(--success); box-shadow:0 0 0 3px color-mix(in srgb, var(--success) 30%, transparent); }
+
+.icon-btn{
+  width:38px; height:38px; border-radius:11px;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--surface); border:1px solid var(--border);
+  color:var(--text); cursor:pointer;
+  transition:transform .25s var(--ease), background .25s var(--ease), border-color .25s var(--ease);
+}
+.icon-btn:hover{ background:var(--surface-strong); border-color:var(--border-strong); transform:translateY(-1px); }
+.icon-btn svg{ width:17px; height:17px; }
+.icon-btn .sun{ display:none; }
+html[data-theme="light"] .icon-btn .moon{ display:none; }
+html[data-theme="light"] .icon-btn .sun{ display:block; }
+
+/* ============================================================
+   BUTTONS
+   ============================================================ */
+.btn{
+  --pad-y: 13px; --pad-x: 22px;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  padding:var(--pad-y) var(--pad-x);
+  border-radius:13px; font-weight:600; font-size:.92rem;
+  border:1px solid transparent; cursor:pointer;
+  transition:transform .22s var(--ease), box-shadow .22s var(--ease), background .22s var(--ease), border-color .22s var(--ease), opacity .22s var(--ease);
+  white-space:nowrap;
+}
+.btn svg{ width:16px; height:16px; flex-shrink:0; }
+.btn-primary{
+  background:var(--gradient-brand); color:#080810;
+  box-shadow:0 8px 24px -6px rgba(124,92,255,0.55);
+}
+.btn-primary:hover{ transform:translateY(-2px); box-shadow:0 14px 32px -6px rgba(124,92,255,0.65); }
+.btn-primary:active{ transform:translateY(0); }
+.btn-ghost{
+  background:var(--surface); border-color:var(--border); color:var(--text);
+}
+.btn-ghost:hover{ background:var(--surface-strong); border-color:var(--border-strong); transform:translateY(-1px); }
+.btn-outline{
+  background:transparent; border-color:var(--border-strong); color:var(--text);
+}
+.btn-outline:hover{ background:var(--surface); transform:translateY(-1px); }
+.btn-sm{ --pad-y:9px; --pad-x:14px; font-size:.82rem; border-radius:10px; }
+.btn:disabled{ opacity:.45; cursor:not-allowed; transform:none !important; box-shadow:none !important; }
+.btn-danger-ghost{ background:transparent; border-color:var(--border); color:var(--danger); }
+.btn-danger-ghost:hover{ background:color-mix(in srgb, var(--danger) 12%, transparent); border-color:var(--danger); }
+
+/* ============================================================
+   HERO
+   ============================================================ */
+.hero{ padding:96px 0 64px; position:relative; }
+.hero-grid{ display:grid; grid-template-columns:1.05fr .95fr; gap:56px; align-items:center; }
+.eyebrow{
+  display:inline-flex; align-items:center; gap:8px;
+  font-size:.78rem; font-weight:600; letter-spacing:.03em; text-transform:uppercase;
+  color:var(--accent-2); margin-bottom:22px;
+}
+.eyebrow svg{ width:14px; height:14px; }
+.hero h1{
+  font-size:clamp(2.6rem, 5.4vw, 4.4rem);
+  font-weight:800; letter-spacing:-0.035em; line-height:1.02;
+  margin-bottom:22px;
+}
+.hero h1 .grad{
+  background:var(--gradient-brand); -webkit-background-clip:text; background-clip:text; color:transparent;
+}
+.hero p.lede{
+  font-size:1.18rem; color:var(--text-muted); line-height:1.6; max-width:520px; margin-bottom:34px;
+}
+.hero-cta{ display:flex; gap:14px; flex-wrap:wrap; margin-bottom:28px; }
+.hero-meta{ display:flex; gap:22px; flex-wrap:wrap; color:var(--text-faint); font-size:.85rem; }
+.hero-meta span{ display:flex; align-items:center; gap:7px; }
+.hero-meta svg{ width:15px; height:15px; color:var(--accent-2); }
+
+/* --- signature visual: PDF -> Markdown live morph card --- */
+.morph-card{
+  position:relative; border-radius:var(--radius-xl);
+  background:linear-gradient(180deg, var(--surface), var(--surface-strong));
+  border:1px solid var(--border); padding:22px;
+  box-shadow:var(--shadow-lg);
+  backdrop-filter:blur(20px);
+}
+.morph-row{ display:grid; grid-template-columns:1fr auto 1fr; gap:14px; align-items:center; }
+.morph-pane{
+  border-radius:16px; border:1px solid var(--border); background:var(--bg-soft);
+  padding:18px; min-height:280px; display:flex; flex-direction:column; gap:10px; overflow:hidden;
+  position:relative;
+}
+.morph-pane .pane-label{ font-size:.68rem; letter-spacing:.08em; text-transform:uppercase; color:var(--text-faint); font-weight:700; margin-bottom:6px; }
+.pdf-sheet{
+  flex:1; border-radius:10px; background:#fff; color:#1a1a24; padding:16px 14px;
+  font-size:.66rem; line-height:1.55; position:relative; box-shadow:0 10px 26px rgba(0,0,0,0.25);
+  display:flex; flex-direction:column; gap:7px;
+}
+.pdf-sheet .ph-line{ height:6px; border-radius:3px; background:#dfe0ea; }
+.pdf-sheet .ph-h{ height:11px; width:55%; border-radius:3px; background:linear-gradient(135deg, var(--grad-1), var(--accent-pink)); margin-bottom:4px; }
+.pdf-sheet .ph-line.w90{ width:90%; } .pdf-sheet .ph-line.w70{ width:70%; } .pdf-sheet .ph-line.w50{ width:50%; } .pdf-sheet .ph-line.w80{ width:80%; }
+.md-pane{ flex:1; font-family:var(--font-mono); font-size:.74rem; line-height:1.75; color:var(--accent-2); white-space:pre-wrap; }
+.md-pane .tok-h{ color:var(--accent-pink); font-weight:700; }
+.md-pane .tok-txt{ color:var(--text); opacity:.85; }
+.md-pane .cursor{ display:inline-block; width:7px; height:14px; background:var(--accent-2); vertical-align:-2px; animation:blink 1s steps(2) infinite; }
+@keyframes blink{ 50%{ opacity:0; } }
+.morph-arrow{
+  width:44px; height:44px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  background:var(--gradient-brand); box-shadow:0 8px 22px -6px rgba(124,92,255,0.55);
+  flex-shrink:0;
+}
+.morph-arrow svg{ width:20px; height:20px; color:#080810; animation:pulse-arrow 2.4s ease-in-out infinite; }
+@keyframes pulse-arrow{ 0%,100%{ transform:translateX(0); } 50%{ transform:translateX(3px); } }
+.morph-foot{ display:flex; justify-content:space-between; margin-top:16px; font-size:.78rem; color:var(--text-faint); }
+.morph-foot b{ color:var(--text); }
+
+/* ============================================================
+   SECTION HEADERS
+   ============================================================ */
+.section{ padding:64px 0; }
+.section-head{ max-width:620px; margin:0 auto 40px; text-align:center; }
+.section-head .tag{
+  font-size:.74rem; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--accent-2); margin-bottom:12px; display:block;
+}
+.section-head h2{ font-size:clamp(1.7rem, 3vw, 2.4rem); font-weight:800; letter-spacing:-0.025em; margin-bottom:12px; }
+.section-head p{ color:var(--text-muted); font-size:1.04rem; line-height:1.6; }
+
+/* ============================================================
+   GLASS CARD shared
+   ============================================================ */
+.glass{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius-lg);
+  backdrop-filter:blur(18px) saturate(130%);
+  -webkit-backdrop-filter:blur(18px) saturate(130%);
+  box-shadow:var(--shadow-md);
+}
+
+/* ============================================================
+   UPLOAD CARD
+   ============================================================ */
+#app{ scroll-margin-top:90px; }
+.upload-card{ max-width:780px; margin:0 auto; padding:36px; }
+.dropzone{
+  border:1.5px dashed var(--border-strong);
+  border-radius:var(--radius-md);
+  padding:52px 28px;
+  text-align:center;
+  cursor:pointer;
+  transition:border-color .25s var(--ease), background .25s var(--ease), transform .15s var(--ease);
+  position:relative;
+}
+.dropzone:hover{ border-color:var(--accent); background:var(--gradient-soft); }
+.dropzone.drag-active{ border-color:var(--accent-2); background:var(--gradient-soft); transform:scale(1.01); }
+.dropzone.has-error{ border-color:var(--danger); }
+.dz-icon{
+  width:64px; height:64px; border-radius:18px; margin:0 auto 18px;
+  background:var(--gradient-brand); display:flex; align-items:center; justify-content:center;
+  box-shadow:0 12px 28px -8px rgba(124,92,255,0.5);
+  transition:transform .3s var(--ease);
+}
+.dropzone:hover .dz-icon{ transform:translateY(-4px) rotate(-4deg); }
+.dz-icon svg{ width:28px; height:28px; color:#080810; }
+.dropzone h3{ font-size:1.18rem; font-weight:700; margin-bottom:6px; letter-spacing:-0.01em; }
+.dropzone p{ color:var(--text-muted); font-size:.92rem; margin-bottom:18px; }
+.dz-or{ color:var(--text-faint); font-size:.78rem; margin:14px 0 6px; }
+.dz-hint{ color:var(--text-faint); font-size:.76rem; margin-top:16px; }
+#file-input{ display:none; }
+
+.error-msg{
+  display:none; align-items:center; gap:10px;
+  margin-top:16px; padding:13px 16px; border-radius:12px;
+  background:color-mix(in srgb, var(--danger) 12%, transparent);
+  border:1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  color:var(--danger); font-size:.86rem; font-weight:500;
+}
+.error-msg.show{ display:flex; }
+.error-msg svg{ width:18px; height:18px; flex-shrink:0; }
+
+/* file details */
+.file-details{ margin-top:22px; display:none; }
+.file-details.show{ display:block; animation:fadeUp .4s var(--ease); }
+.file-row{
+  display:flex; align-items:center; gap:14px;
+  padding:16px 18px; border-radius:14px; background:var(--surface); border:1px solid var(--border);
+}
+.file-icon{
+  width:42px; height:42px; border-radius:11px; flex-shrink:0;
+  background:var(--gradient-brand); display:flex; align-items:center; justify-content:center;
+}
+.file-icon svg{ width:20px; height:20px; color:#080810; }
+.file-meta{ flex:1; min-width:0; }
+.file-meta .fname{ font-weight:700; font-size:.94rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.file-meta .fsub{ font-size:.8rem; color:var(--text-muted); margin-top:2px; display:flex; gap:10px; flex-wrap:wrap; }
+.file-meta .fsub span{ display:inline-flex; align-items:center; gap:5px; }
+.file-meta .fsub svg{ width:13px; height:13px; }
+
+@keyframes fadeUp{ from{ opacity:0; transform:translateY(10px); } to{ opacity:1; transform:translateY(0); } }
+
+/* ============================================================
+   PROCESSING STATUS
+   ============================================================ */
+.status-card{ margin-top:22px; padding:22px; display:none; }
+.status-card.show{ display:block; animation:fadeUp .4s var(--ease); }
+.status-top{ display:flex; align-items:center; justify-content:between; justify-content:space-between; margin-bottom:14px; }
+.status-title{ display:flex; align-items:center; gap:10px; font-weight:600; font-size:.92rem; }
+.spinner{
+  width:18px; height:18px; border-radius:50%;
+  border:2.5px solid var(--border-strong); border-top-color:var(--accent-2);
+  animation:spin .8s linear infinite;
+}
+@keyframes spin{ to{ transform:rotate(360deg); } }
+.status-pct{ font-family:var(--font-mono); font-weight:600; color:var(--accent-2); font-size:.88rem; }
+.progress-track{ height:8px; border-radius:99px; background:var(--surface-strong); overflow:hidden; border:1px solid var(--border); }
+.progress-fill{ height:100%; border-radius:99px; background:var(--gradient-brand); width:0%; transition:width .3s var(--ease); position:relative; }
+.progress-fill::after{
+  content:''; position:absolute; inset:0;
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent);
+  animation:shine 1.4s linear infinite;
+}
+@keyframes shine{ from{ transform:translateX(-100%); } to{ transform:translateX(100%); } }
+.status-sub{ margin-top:10px; font-size:.82rem; color:var(--text-faint); }
+
+/* ============================================================
+   OUTPUT SECTION
+   ============================================================ */
+.output-wrap{ display:none; }
+.output-wrap.show{ display:block; animation:fadeUp .5s var(--ease); }
+.output-toolbar{ display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; flex-wrap:wrap; }
+.tabs{
+  display:inline-flex; padding:4px; gap:4px; border-radius:12px;
+  background:var(--surface); border:1px solid var(--border);
+}
+.tab-btn{
+  padding:9px 18px; border-radius:9px; border:none; background:transparent; cursor:pointer;
+  font-weight:600; font-size:.85rem; color:var(--text-muted);
+  transition:background .2s var(--ease), color .2s var(--ease);
+}
+.tab-btn.active{ background:var(--gradient-brand); color:#080810; }
+.toolbar-actions{ display:flex; gap:10px; flex-wrap:wrap; }
+
+.panel{ display:none; border-radius:var(--radius-lg); overflow:hidden; }
+.panel.active{ display:block; animation:fadeUp .35s var(--ease); }
+
+.preview-panel{
+  background:var(--surface); border:1px solid var(--border);
+  padding:40px; max-height:640px; overflow:auto;
+}
+.preview-panel.empty-state, .editor-panel.empty-state-wrap{ display:flex; align-items:center; justify-content:center; min-height:320px; }
+.empty-state{
+  text-align:center; color:var(--text-faint); padding:60px 20px;
+}
+.empty-state .es-icon{
+  width:56px; height:56px; border-radius:16px; margin:0 auto 16px;
+  background:var(--surface-strong); border:1px solid var(--border);
+  display:flex; align-items:center; justify-content:center;
+}
+.empty-state .es-icon svg{ width:26px; height:26px; color:var(--text-faint); }
+.empty-state h4{ color:var(--text-muted); font-size:1rem; font-weight:700; margin-bottom:6px; }
+.empty-state p{ font-size:.86rem; max-width:280px; margin:0 auto; line-height:1.55; }
+
+/* rendered markdown preview typography */
+.md-render h1,.md-render h2,.md-render h3{ letter-spacing:-0.02em; margin:1.3em 0 .55em; line-height:1.25; }
+.md-render h1{ font-size:1.9rem; font-weight:800; }
+.md-render h2{ font-size:1.5rem; font-weight:800; }
+.md-render h3{ font-size:1.2rem; font-weight:700; }
+.md-render p{ margin:.75em 0; line-height:1.75; color:var(--text); }
+.md-render ul, .md-render ol{ margin:.6em 0 .6em 1.3em; line-height:1.75; }
+.md-render li{ margin:.3em 0; }
+.md-render li > ul, .md-render li > ol{ margin-top:.3em; }
+.md-render strong{ font-weight:700; }
+.md-render em{ font-style:italic; color:var(--text-muted); }
+.md-render code{ font-family:var(--font-mono); background:var(--surface-strong); padding:.15em .4em; border-radius:6px; font-size:.85em; }
+.md-render hr{ border:none; border-top:1px solid var(--border); margin:1.6em 0; }
+.md-render table{ width:100%; border-collapse:collapse; margin:1em 0; font-size:.9rem; }
+.md-render th, .md-render td{ border:1px solid var(--border); padding:9px 12px; text-align:left; }
+.md-render th{ background:var(--surface-strong); font-weight:700; }
+.md-render > *:first-child{ margin-top:0; }
+
+.editor-panel{ background:var(--bg-soft); border:1px solid var(--border); }
+#md-editor{
+  width:100%; min-height:640px; resize:vertical; border:none; outline:none;
+  background:transparent; color:var(--text); font-family:var(--font-mono);
+  font-size:.88rem; line-height:1.7; padding:32px; tab-size:2;
+}
+#md-editor::placeholder{ color:var(--text-faint); }
+
+/* ============================================================
+   DOWNLOAD SECTION
+   ============================================================ */
+.download-card{
+  display:flex; align-items:center; justify-content:space-between; gap:24px;
+  padding:30px 34px; margin-top:24px; flex-wrap:wrap;
+  background:var(--gradient-soft);
+}
+.download-text h4{ font-size:1.08rem; font-weight:700; margin-bottom:4px; }
+.download-text p{ color:var(--text-muted); font-size:.88rem; }
+.download-actions{ display:flex; gap:12px; flex-wrap:wrap; }
+
+/* ============================================================
+   FEATURE STRIP (how it works)
+   ============================================================ */
+.feature-grid{ display:grid; grid-template-columns:repeat(3, 1fr); gap:20px; }
+.feature-card{ padding:28px; transition:transform .3s var(--ease), border-color .3s var(--ease); }
+.feature-card:hover{ transform:translateY(-5px); border-color:var(--border-strong); }
+.feature-icon{
+  width:46px; height:46px; border-radius:13px; margin-bottom:16px;
+  background:var(--gradient-soft); border:1px solid var(--border);
+  display:flex; align-items:center; justify-content:center;
+}
+.feature-icon svg{ width:22px; height:22px; color:var(--accent-2); }
+.feature-card h4{ font-size:1.02rem; font-weight:700; margin-bottom:8px; letter-spacing:-0.01em; }
+.feature-card p{ color:var(--text-muted); font-size:.88rem; line-height:1.6; }
+
+/* ============================================================
+   FOOTER
+   ============================================================ */
+.footer{ padding:48px 0 36px; border-top:1px solid var(--border); margin-top:40px; }
+.footer-inner{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; }
+.footer-note{ color:var(--text-faint); font-size:.82rem; display:flex; align-items:center; gap:8px; }
+.footer-note svg{ width:14px; height:14px; color:var(--accent-2); }
+.kbd-hint{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; color:var(--text-faint); font-size:.78rem; }
+kbd{
+  font-family:var(--font-mono); font-size:.74rem; padding:2px 7px; border-radius:6px;
+  background:var(--surface-strong); border:1px solid var(--border-strong); color:var(--text-muted);
+}
+
+/* ============================================================
+   TOASTS
+   ============================================================ */
+.toast-stack{
+  position:fixed; bottom:24px; right:24px; z-index:999;
+  display:flex; flex-direction:column; gap:10px; max-width:360px;
+}
+.toast{
+  display:flex; align-items:flex-start; gap:12px;
+  padding:14px 16px; border-radius:14px;
+  background:var(--bg-soft); border:1px solid var(--border-strong);
+  box-shadow:var(--shadow-lg);
+  animation:toastIn .35s var(--ease);
+  font-size:.86rem;
+}
+.toast.leaving{ animation:toastOut .3s var(--ease) forwards; }
+@keyframes toastIn{ from{ opacity:0; transform:translateX(24px) scale(.96); } to{ opacity:1; transform:translateX(0) scale(1); } }
+@keyframes toastOut{ to{ opacity:0; transform:translateX(24px) scale(.96); } }
+.toast .t-icon{ width:20px; height:20px; border-radius:50%; flex-shrink:0; display:flex; align-items:center; justify-content:center; margin-top:1px; }
+.toast .t-icon svg{ width:12px; height:12px; }
+.toast.success .t-icon{ background:color-mix(in srgb, var(--success) 22%, transparent); color:var(--success); }
+.toast.error .t-icon{ background:color-mix(in srgb, var(--danger) 22%, transparent); color:var(--danger); }
+.toast.info .t-icon{ background:color-mix(in srgb, var(--accent) 22%, transparent); color:var(--accent); }
+.toast .t-body b{ display:block; font-weight:700; margin-bottom:1px; }
+.toast .t-body span{ color:var(--text-muted); }
+.toast-close{ margin-left:auto; cursor:pointer; color:var(--text-faint); background:none; border:none; padding:2px; }
+.toast-close svg{ width:14px; height:14px; }
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+@media (max-width: 980px){
+  .hero-grid{ grid-template-columns:1fr; }
+  .feature-grid{ grid-template-columns:1fr 1fr; }
+}
+@media (max-width: 720px){
+  .wrap{ padding:0 18px; }
+  .hero{ padding:56px 0 40px; }
+  .hero h1{ font-size:clamp(2.1rem,9vw,2.8rem); }
+  .hero p.lede{ font-size:1.02rem; }
+  .feature-grid{ grid-template-columns:1fr; }
+  .upload-card{ padding:22px; }
+  .dropzone{ padding:36px 16px; }
+  .download-card{ flex-direction:column; align-items:flex-start; }
+  .output-toolbar{ flex-direction:column; align-items:stretch; }
+  .toolbar-actions{ justify-content:stretch; }
+  .toolbar-actions .btn{ flex:1; }
+  .morph-row{ grid-template-columns:1fr; }
+  .morph-arrow{ transform:rotate(90deg); margin:0 auto; }
+  .nav{ padding:14px 18px; }
+  .toast-stack{ left:16px; right:16px; max-width:none; }
+}
+</style>
+</head>
+<body>
+
+<div class="bg-aurora"><span></span><span></span><span></span></div>
+
+<!-- ============================================================
+     NAVBAR
+     ============================================================ -->
+<header class="nav">
+  <div class="nav-inner">
+    <div class="logo">
+      <span class="logo-mark">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" stroke="#080810" stroke-width="2" stroke-linejoin="round"/><path d="M14 3v5h5" stroke="#080810" stroke-width="2" stroke-linejoin="round"/></svg>
+      </span>
+      Inkdown
+    </div>
+    <div class="nav-actions">
+      <span class="badge"><span class="dot"></span> Runs 100% in your browser</span>
+      <button class="icon-btn" id="theme-toggle" title="Toggle theme" aria-label="Toggle dark / light theme">
+        <svg class="moon" viewBox="0 0 24 24" fill="none"><path d="M21 12.4A9 9 0 1 1 11.6 3a7 7 0 0 0 9.4 9.4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.5M12 19v2.5M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2.5 12H5M19 12h2.5M4.2 19.8 6 18M18 6l1.8-1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- ============================================================
+     HERO
+     ============================================================ -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        No uploads. No accounts. Just markdown.
+      </span>
+      <h1>Turn any PDF into<br><span class="grad">clean Markdown.</span></h1>
+      <p class="lede">Drop a file, watch headings, lists and tables fall into place, then copy or download the result — every byte of processing happens on your device.</p>
+      <div class="hero-cta">
+        <a href="#app" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 3v13m0 0 5-5m-5 5-5-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 20h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          Convert a PDF
+        </a>
+        <a href="#how-it-works" class="btn btn-ghost">See how it works</a>
+      </div>
+      <div class="hero-meta">
+        <span><svg viewBox="0 0 24 24" fill="none"><path d="M12 22s8-4.5 8-11V5l-8-3-8 3v6c0 6.5 8 11 8 11Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Private by design</span>
+        <span><svg viewBox="0 0 24 24" fill="none"><path d="M13 2 3 14h7l-1 8 11-12h-7l1-8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Instant, no queue</span>
+        <span><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M9 12.5 11 14.5 15.5 9.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Free, forever</span>
+      </div>
+    </div>
+
+    <!-- signature visual -->
+    <div class="morph-card">
+      <div class="morph-row">
+        <div class="morph-pane">
+          <span class="pane-label">Your PDF</span>
+          <div class="pdf-sheet">
+            <div class="ph-h"></div>
+            <div class="ph-line w90"></div>
+            <div class="ph-line w70"></div>
+            <div class="ph-line w80"></div>
+            <div style="height:6px"></div>
+            <div class="ph-line w50"></div>
+            <div class="ph-line w90"></div>
+            <div class="ph-line w70"></div>
+          </div>
+        </div>
+        <div class="morph-arrow">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="morph-pane">
+          <span class="pane-label">Your Markdown</span>
+          <div class="md-pane" id="morph-typer"></div>
+        </div>
+      </div>
+      <div class="morph-foot">
+        <span>Headings · Lists · Tables</span>
+        <span><b>0:01.4s</b> avg. per page</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     APP — UPLOAD / STATUS / OUTPUT
+     ============================================================ -->
+<section class="section" id="app">
+  <div class="wrap">
+
+    <div class="section-head">
+      <span class="tag">Step 01</span>
+      <h2>Drop in your file</h2>
+      <p>PDF stays on your machine the entire time — text extraction happens with PDF.js, right here in this tab.</p>
+    </div>
+
+    <div class="glass upload-card">
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload a PDF file">
+        <div class="dz-icon">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7 9m5-5 5 5" stroke="#080810" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke="#080810" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h3>Drag & drop your PDF here</h3>
+        <p>or click to browse from your device</p>
+        <button class="btn btn-primary" id="browse-btn" type="button">Choose a file</button>
+        <input type="file" id="file-input" accept="application/pdf,.pdf" />
+        <p class="dz-hint">Supports any standard PDF · Nothing leaves your browser</p>
+      </div>
+
+      <div class="error-msg" id="error-msg">
+        <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v5M12 16h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span id="error-text">Something went wrong.</span>
+      </div>
+
+      <div class="file-details" id="file-details">
+        <div class="file-row">
+          <div class="file-icon">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" stroke="#080810" stroke-width="2" stroke-linejoin="round"/><path d="M14 3v5h5" stroke="#080810" stroke-width="2" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="file-meta">
+            <div class="fname" id="file-name">document.pdf</div>
+            <div class="fsub">
+              <span><svg viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7 10l5 5 5-5M12 15V3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="file-size">0 KB</span></span>
+              <span><svg viewBox="0 0 24 24" fill="none"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span id="file-pages">0 pages</span></span>
+            </div>
+          </div>
+          <button class="btn btn-sm btn-danger-ghost" id="clear-btn" type="button">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            Clear
+          </button>
+        </div>
+      </div>
+
+      <div class="glass status-card" id="status-card">
+        <div class="status-top">
+          <div class="status-title"><span class="spinner"></span><span id="status-text">Reading your PDF…</span></div>
+          <span class="status-pct" id="status-pct">0%</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+        <div class="status-sub" id="status-sub">Preparing pages for extraction…</div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ============================================================
+     OUTPUT
+     ============================================================ -->
+<section class="section" id="output-section">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="tag">Step 02</span>
+      <h2>Preview, edit, export</h2>
+      <p>Switch between a rendered preview and the raw Markdown source — edits in the editor update live.</p>
+    </div>
+
+    <div class="output-wrap" id="output-wrap">
+      <div class="output-toolbar">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="preview" type="button">Preview</button>
+          <button class="tab-btn" data-tab="editor" type="button">Editor</button>
+        </div>
+        <div class="toolbar-actions">
+          <button class="btn btn-ghost btn-sm" id="copy-btn" type="button">
+            <svg viewBox="0 0 24 24" fill="none"><rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V5a2 2 0 0 1 2-2h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            Copy Markdown
+          </button>
+          <button class="btn btn-outline btn-sm" id="reset-btn" type="button">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M3 12a9 9 0 1 0 3-6.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3 4v5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Start over
+          </button>
+        </div>
+      </div>
+
+      <div class="panel active" id="panel-preview">
+        <div class="preview-panel md-render" id="md-preview"></div>
+      </div>
+      <div class="panel" id="panel-editor">
+        <div class="editor-panel">
+          <textarea id="md-editor" spellcheck="false" placeholder="# Your converted Markdown will appear here…"></textarea>
+        </div>
+      </div>
+
+      <div class="glass download-card">
+        <div class="download-text">
+          <h4>Happy with the result?</h4>
+          <p>Download it as a standalone <code style="font-family:var(--font-mono)">.md</code> file, ready for your notes app, repo, or CMS.</p>
+        </div>
+        <div class="download-actions">
+          <button class="btn btn-ghost" id="copy-btn-2" type="button">Copy Markdown</button>
+          <button class="btn btn-primary" id="download-btn" type="button">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M12 3v13m0 0 5-5m-5 5-5-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 20h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            Download .md
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="empty-state" id="output-empty">
+      <div class="es-icon">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 6h16M4 12h10M4 18h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </div>
+      <h4>Nothing converted yet</h4>
+      <p>Upload a PDF above and your Markdown preview and editor will show up right here.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     HOW IT WORKS
+     ============================================================ -->
+<section class="section" id="how-it-works">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="tag">Under the hood</span>
+      <h2>Built to respect your files</h2>
+      <p>Three principles guide how Inkdown handles every document you give it.</p>
+    </div>
+    <div class="feature-grid">
+      <div class="glass feature-card">
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></div>
+        <h4>Nothing leaves your tab</h4>
+        <p>PDF.js parses your file directly in the browser. There's no upload step, no server, and no account — close the tab and it's gone.</p>
+      </div>
+      <div class="glass feature-card">
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M4 6h16M4 12h16M4 18h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+        <h4>Structure-aware conversion</h4>
+        <p>Font size, indentation and spacing are analyzed to rebuild headings, bullet and numbered lists, paragraphs, and best-effort tables.</p>
+      </div>
+      <div class="glass feature-card">
+        <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M12 20v-6m0 0V4m0 10-4-4m4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <h4>Edit, then export</h4>
+        <p>Tweak the raw Markdown in the built-in editor before copying it to your clipboard or downloading a clean <code style="font-family:var(--font-mono)">.md</code> file.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================
+     FOOTER
+     ============================================================ -->
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-note">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 22s8-4.5 8-11V5l-8-3-8 3v6c0 6.5 8 11 8 11Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      Inkdown processes files locally — no data is ever transmitted.
+    </div>
+    <div class="kbd-hint">
+      <span><kbd>Ctrl/⌘</kbd>+<kbd>O</kbd> Open</span>
+      <span><kbd>Ctrl/⌘</kbd>+<kbd>S</kbd> Download</span>
+      <span><kbd>Ctrl/⌘</kbd>+<kbd>⇧</kbd>+<kbd>C</kbd> Copy</span>
+      <span><kbd>Esc</kbd> Reset</span>
+    </div>
+  </div>
+</footer>
+
+<div class="toast-stack" id="toast-stack"></div>
+
+<script>
+/* ============================================================
+   PDF.js worker setup
+   ============================================================ */
+if (window['pdfjsLib']) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+
+/* ============================================================
+   THEME
+   ============================================================ */
+const root = document.documentElement;
+const themeToggle = document.getElementById('theme-toggle');
+function applyTheme(theme){
+  root.setAttribute('data-theme', theme);
+  try { localStorage.setItem('inkdown-theme', theme); } catch(e){ /* storage unavailable, ignore */ }
+}
+(function initTheme(){
+  let saved = null;
+  try { saved = localStorage.getItem('inkdown-theme'); } catch(e){ /* ignore */ }
+  if (saved) { applyTheme(saved); }
+  else {
+    const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+    applyTheme(prefersLight ? 'light' : 'dark');
+  }
+})();
+themeToggle.addEventListener('click', () => {
+  applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+});
+
+/* ============================================================
+   TOASTS
+   ============================================================ */
+const toastStack = document.getElementById('toast-stack');
+const TOAST_ICONS = {
+  success: '<svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5 9.5 17 19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  error: '<svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 8h.01M12 11v5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>'
+};
+function showToast(type, title, message, duration = 3800){
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.innerHTML = `
+    <span class="t-icon">${TOAST_ICONS[type] || TOAST_ICONS.info}</span>
+    <div class="t-body"><b>${escapeHtml(title)}</b>${message ? `<span>${escapeHtml(message)}</span>` : ''}</div>
+    <button class="toast-close" aria-label="Dismiss"><svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2"/></svg></button>
+  `;
+  toastStack.appendChild(el);
+  const remove = () => {
+    el.classList.add('leaving');
+    setTimeout(() => el.remove(), 280);
+  };
+  el.querySelector('.toast-close').addEventListener('click', remove);
+  const timer = setTimeout(remove, duration);
+  el.addEventListener('mouseenter', () => clearTimeout(timer));
+}
+
+/* ============================================================
+   HERO MORPH TYPER — signature animation
+   ============================================================ */
+(function morphTyper(){
+  const target = document.getElementById('morph-typer');
+  const sample = [
+    { t: 'h', text: '# Quarterly Report' },
+    { t: 'p', text: 'Revenue grew **18%** this quarter,' },
+    { t: 'p', text: 'driven by three core regions.' },
+    { t: 'l', text: '- North America' },
+    { t: 'l', text: '- EMEA' },
+    { t: 'l', text: '- APAC' },
+    { t: 'p', text: '' },
+    { t: 'h2', text: '## Next Steps' },
+    { t: 'l', text: '1. Finalize budget' },
+    { t: 'l', text: '2. Notify stakeholders' },
+  ];
+  let line = 0, char = 0, buffer = '';
+
+  function renderBuffer(){
+    target.innerHTML = buffer + '<span class="cursor"></span>';
+    target.scrollTop = target.scrollHeight;
+  }
+  function tick(){
+    if (line >= sample.length){
+      setTimeout(() => { buffer=''; line=0; char=0; renderBuffer(); setTimeout(tick, 500); }, 1800);
+      return;
+    }
+    const row = sample[line];
+    if (char === 0 && row.t.startsWith('h')) buffer += '<span class="tok-h">';
+    if (char <= row.text.length){
+      const partial = row.text.slice(0, char);
+      let html = buffer;
+      if (row.t.startsWith('h')) html += escapeHtml(partial);
+      else html += '<span class="tok-txt">' + escapeHtml(partial) + '</span>';
+      target.innerHTML = html + (row.t.startsWith('h') ? '</span>' : '') + '<span class="cursor"></span>';
+      char++;
+      setTimeout(tick, row.text.length ? 18 + Math.random()*22 : 80);
+      return;
+    }
+    buffer += (row.t.startsWith('h') ? '<span class="tok-h">' + escapeHtml(row.text) + '</span>' : '<span class="tok-txt">' + escapeHtml(row.text) + '</span>') + '\n';
+    line++; char = 0;
+    setTimeout(tick, 90);
+  }
+  if (target) { renderBuffer(); setTimeout(tick, 500); }
+})();
+
+/* ============================================================
+   DOM REFS
+   ============================================================ */
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('file-input');
+const browseBtn = document.getElementById('browse-btn');
+const errorMsg = document.getElementById('error-msg');
+const errorText = document.getElementById('error-text');
+const fileDetails = document.getElementById('file-details');
+const fileNameEl = document.getElementById('file-name');
+const fileSizeEl = document.getElementById('file-size');
+const filePagesEl = document.getElementById('file-pages');
+const clearBtn = document.getElementById('clear-btn');
+const statusCard = document.getElementById('status-card');
+const statusText = document.getElementById('status-text');
+const statusSub = document.getElementById('status-sub');
+const statusPct = document.getElementById('status-pct');
+const progressFill = document.getElementById('progress-fill');
+const outputWrap = document.getElementById('output-wrap');
+const outputEmpty = document.getElementById('output-empty');
+const mdPreview = document.getElementById('md-preview');
+const mdEditor = document.getElementById('md-editor');
+const copyBtn = document.getElementById('copy-btn');
+const copyBtn2 = document.getElementById('copy-btn-2');
+const downloadBtn = document.getElementById('download-btn');
+const resetBtn = document.getElementById('reset-btn');
+const tabBtns = document.querySelectorAll('.tab-btn');
+const panels = { preview: document.getElementById('panel-preview'), editor: document.getElementById('panel-editor') };
+
+let currentFile = null;
+let currentMarkdown = '';
+
+/* ============================================================
+   HELPERS
+   ============================================================ */
+function escapeHtml(str){
+  return String(str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function formatBytes(bytes){
+  if (bytes === 0) return '0 KB';
+  const units = ['B','KB','MB','GB'];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  return (bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+}
+function showError(msg){
+  errorText.textContent = msg;
+  errorMsg.classList.add('show');
+  dropzone.classList.add('has-error');
+  showToast('error', 'Conversion failed', msg);
+}
+function clearError(){
+  errorMsg.classList.remove('show');
+  dropzone.classList.remove('has-error');
+}
+function setStatus(visible, text, sub, pct){
+  statusCard.classList.toggle('show', visible);
+  if (text !== undefined) statusText.textContent = text;
+  if (sub !== undefined) statusSub.textContent = sub;
+  if (pct !== undefined){
+    progressFill.style.width = pct + '%';
+    statusPct.textContent = Math.round(pct) + '%';
+  }
+}
+
+/* ============================================================
+   FILE INPUT WIRING
+   ============================================================ */
+browseBtn.addEventListener('click', (e) => { e.stopPropagation(); fileInput.click(); });
+dropzone.addEventListener('click', () => fileInput.click());
+dropzone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+fileInput.addEventListener('change', (e) => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+
+['dragenter','dragover'].forEach(evt => {
+  dropzone.addEventListener(evt, (e) => { e.preventDefault(); e.stopPropagation(); dropzone.classList.add('drag-active'); });
+});
+['dragleave','dragend'].forEach(evt => {
+  dropzone.addEventListener(evt, (e) => { e.preventDefault(); e.stopPropagation(); dropzone.classList.remove('drag-active'); });
+});
+dropzone.addEventListener('drop', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  dropzone.classList.remove('drag-active');
+  const file = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (file) handleFile(file);
+});
+// prevent the whole page from navigating away if a PDF is dropped outside the zone
+['dragover','drop'].forEach(evt => window.addEventListener(evt, (e) => e.preventDefault()));
+
+clearBtn.addEventListener('click', resetAll);
+resetBtn.addEventListener('click', resetAll);
+
+function resetAll(){
+  currentFile = null;
+  currentMarkdown = '';
+  fileInput.value = '';
+  fileDetails.classList.remove('show');
+  clearError();
+  setStatus(false);
+  outputWrap.classList.remove('show');
+  outputEmpty.style.display = 'flex';
+  mdPreview.innerHTML = '';
+  mdEditor.value = '';
+}
+
+/* ============================================================
+   MAIN: HANDLE FILE
+   ============================================================ */
+async function handleFile(file){
+  clearError();
+
+  if (!file || (file.type && file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf'))){
+    showError('That file doesn\u2019t look like a PDF. Please choose a .pdf file.');
+    return;
+  }
+  if (file.size === 0){
+    showError('This file is empty (0 bytes) and can\u2019t be read.');
+    return;
+  }
+  if (file.size > 150 * 1024 * 1024){
+    showError('This file is larger than 150 MB. Try a smaller PDF.');
+    return;
+  }
+
+  currentFile = file;
+  fileNameEl.textContent = file.name;
+  fileSizeEl.textContent = formatBytes(file.size);
+  filePagesEl.textContent = 'Reading…';
+  fileDetails.classList.add('show');
+  outputWrap.classList.remove('show');
+  outputEmpty.style.display = 'flex';
+
+  setStatus(true, 'Reading your PDF…', 'Opening document structure…', 4);
+
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const pageCount = pdf.numPages;
+    filePagesEl.textContent = pageCount + (pageCount === 1 ? ' page' : ' pages');
+    setStatus(true, 'Extracting text…', `Reading page 1 of ${pageCount}…`, 8);
+
+    const markdown = await convertPdfToMarkdown(pdf, (pageNum, total) => {
+      const pct = 8 + (pageNum / total) * 88;
+      setStatus(true, 'Extracting text…', `Reading page ${pageNum} of ${total}…`, pct);
+    });
+
+    setStatus(true, 'Finishing up…', 'Formatting Markdown output…', 98);
+    await new Promise(r => setTimeout(r, 220));
+
+    currentMarkdown = markdown.trim() || '_No extractable text was found in this PDF. It may be a scanned image without an OCR text layer._';
+    mdEditor.value = currentMarkdown;
+    renderPreview(currentMarkdown);
+
+    setStatus(false);
+    outputWrap.classList.add('show');
+    outputEmpty.style.display = 'none';
+    outputWrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showToast('success', 'Conversion complete', `${pageCount} ${pageCount === 1 ? 'page' : 'pages'} converted to Markdown.`);
+  } catch (err){
+    console.error(err);
+    setStatus(false);
+    filePagesEl.textContent = 'Failed to read';
+    const msg = (err && err.name === 'PasswordException')
+      ? 'This PDF is password-protected. Remove the password and try again.'
+      : 'We couldn\u2019t read this PDF. It may be corrupted or in an unsupported format.';
+    showError(msg);
+  }
+}
+
+/* ============================================================
+   PDF -> MARKDOWN CONVERSION ENGINE
+   ============================================================
+   Heuristic, layout-aware conversion:
+   - Groups text items into lines using y-coordinate clustering
+   - Detects headings from relative font size
+   - Detects bullet / numbered lists from leading glyphs
+   - Detects table-like rows from consistent multi-column gaps
+   - Merges wrapped lines into paragraphs using vertical spacing
+   ============================================================ */
+async function convertPdfToMarkdown(pdf, onProgress){
+  const pageBlocks = []; // collected raw line-data per page, used to find global body font size first
+  const allFontSizes = [];
+
+  // Pass 1: extract structured lines for every page
+  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++){
+    const page = await pdf.getPage(pageNum);
+    const content = await page.getTextContent();
+    const viewport = page.getViewport({ scale: 1 });
+
+    const rawItems = content.items
+      .map(it => {
+        const fontSize = Math.hypot(it.transform[2], it.transform[3]) || (it.height || 10);
+        return {
+          str: it.str,
+          x: it.transform[4],
+          y: it.transform[5],
+          width: it.width || (it.str.length * fontSize * 0.5),
+          fontSize: fontSize,
+          fontName: it.fontName || ''
+        };
+      })
+      .filter(it => it.str !== undefined);
+
+    const lines = groupItemsIntoLines(rawItems);
+    lines.forEach(l => allFontSizes.push(l.maxFontSize));
+    pageBlocks.push({ pageNum, lines, pageWidth: viewport.width });
+
+    if (onProgress) onProgress(pageNum, pdf.numPages);
+    // yield to the UI thread so the progress bar / spinner can repaint
+    await new Promise(r => setTimeout(r, 0));
+  }
+
+  const bodySize = computeBodyFontSize(allFontSizes);
+
+  // Pass 2: classify lines and render markdown per page
+  const pageMarkdowns = pageBlocks.map(block => renderPageMarkdown(block.lines, bodySize, block.pageWidth));
+
+  return pageMarkdowns.filter(Boolean).join('\n\n');
+}
+
+/** Cluster raw text items into visual lines using y-proximity. */
+function groupItemsIntoLines(items){
+  if (!items.length) return [];
+  const sorted = items.slice().sort((a, b) => (b.y - a.y) || (a.x - b.x));
+  const lines = [];
+  let current = null;
+
+  for (const item of sorted){
+    const threshold = Math.max(2.2, item.fontSize * 0.42);
+    if (current && Math.abs(item.y - current.y) <= threshold){
+      current.items.push(item);
+      current.y = (current.y * current.items.length + item.y) / (current.items.length + 1);
+      current.maxFontSize = Math.max(current.maxFontSize, item.fontSize);
+    } else {
+      current = { y: item.y, items: [item], maxFontSize: item.fontSize };
+      lines.push(current);
+    }
+  }
+  // sort items inside each line left-to-right, and keep lines top-to-bottom
+  lines.forEach(l => l.items.sort((a, b) => a.x - b.x));
+  return lines;
+}
+
+/** Find the most common rounded font size — treated as "body text" size. */
+function computeBodyFontSize(sizes){
+  if (!sizes.length) return 11;
+  const buckets = {};
+  sizes.forEach(s => {
+    const key = Math.round(s);
+    buckets[key] = (buckets[key] || 0) + 1;
+  });
+  let bestKey = 11, bestCount = -1;
+  for (const key in buckets){
+    if (buckets[key] > bestCount){ bestCount = buckets[key]; bestKey = Number(key); }
+  }
+  return bestKey || 11;
+}
+
+const BULLET_RE = /^[•◦▪▫‣⁃●○∙·\-\*]\s+(?=\S)/;
+const NUMBERED_RE = /^(\(?\d{1,3}[\.\)])\s+(?=\S)/;
+const ALPHA_LIST_RE = /^(\(?[a-zA-Z][\.\)])\s+(?=\S)/;
+
+function renderPageMarkdown(lines, bodySize, pageWidth){
+  // Build "cells" per line for table detection + a plain joined text for everything else
+  const rows = lines.map(line => buildLineRow(line));
+
+  const out = [];
+  let paragraphBuffer = [];
+  let lastLine = null;
+  let i = 0;
+
+  const flushParagraph = () => {
+    if (paragraphBuffer.length){
+      out.push(paragraphBuffer.join(' ').replace(/\s{2,}/g, ' ').trim());
+      paragraphBuffer = [];
+    }
+  };
+
+  while (i < rows.length){
+    const row = rows[i];
+    if (!row.text.trim()){ i++; continue; }
+
+    // --- Table detection: 2+ consecutive multi-cell rows with matching column counts ---
+    if (row.cells.length >= 2){
+      let span = [row];
+      let j = i + 1;
+      while (j < rows.length && rows[j].cells.length >= 2 && Math.abs(rows[j].cells.length - row.cells.length) <= 1){
+        span.push(rows[j]);
+        j++;
+      }
+      if (span.length >= 2){
+        flushParagraph();
+        out.push(renderTable(span));
+        i = j;
+        continue;
+      }
+    }
+
+    const isHeading = row.maxFontSize >= bodySize * 1.18 && row.text.trim().length > 0 && row.text.trim().length <= 140;
+    const bulletMatch = row.text.match(BULLET_RE);
+    const numberedMatch = row.text.match(NUMBERED_RE);
+    const alphaMatch = row.text.match(ALPHA_LIST_RE);
+
+    if (isHeading){
+      flushParagraph();
+      const level = row.maxFontSize >= bodySize * 1.6 ? 1 : (row.maxFontSize >= bodySize * 1.35 ? 2 : 3);
+      out.push('#'.repeat(level) + ' ' + row.text.trim());
+    } else if (bulletMatch){
+      flushParagraph();
+      const indented = row.x > (row.baseX + 14);
+      out.push((indented ? '  ' : '') + '- ' + row.text.replace(BULLET_RE, '').trim());
+    } else if (numberedMatch){
+      flushParagraph();
+      const num = numberedMatch[1].replace(/[()]/g, '');
+      out.push(num + '. ' + row.text.replace(NUMBERED_RE, '').trim());
+    } else if (alphaMatch){
+      flushParagraph();
+      out.push('- ' + row.text.trim());
+    } else {
+      // Decide whether this continues the current paragraph or starts a new one
+      const bigGap = lastLine && Math.abs(row.y - lastLine.y) > lastLine.maxFontSize * 2.1;
+      if (bigGap) flushParagraph();
+      paragraphBuffer.push(row.text.trim());
+    }
+
+    lastLine = row;
+    i++;
+  }
+  flushParagraph();
+
+  return out.join('\n\n');
+}
+
+/** Convert a clustered line into { text, cells[], x, maxFontSize, y, baseX } */
+function buildLineRow(line){
+  const items = line.items;
+  const cells = [];
+  let cellBuffer = '';
+  let prevEnd = null;
+  const avgFontSize = line.maxFontSize || 10;
+  const gapThreshold = Math.max(8, avgFontSize * 1.6);
+
+  items.forEach(item => {
+    const text = item.str;
+    if (prevEnd !== null){
+      const gap = item.x - prevEnd;
+      if (gap > gapThreshold){
+        if (cellBuffer.trim()) cells.push(cellBuffer.trim());
+        cellBuffer = '';
+      } else if (gap > avgFontSize * 0.18) {
+        cellBuffer += ' ';
+      }
+    }
+    cellBuffer += text;
+    prevEnd = item.x + (item.width || 0);
+  });
+  if (cellBuffer.trim()) cells.push(cellBuffer.trim());
+
+  const fullText = cells.join('  ').replace(/\s{2,}/g, m => m).trim();
+  return {
+    text: cells.join(' ').replace(/[ \t]{2,}/g, ' ').trim(),
+    cells,
+    x: items.length ? items[0].x : 0,
+    baseX: items.length ? items[0].x : 0,
+    y: line.y,
+    maxFontSize: line.maxFontSize
+  };
+}
+
+function renderTable(span){
+  const colCount = Math.max(...span.map(r => r.cells.length));
+  const pad = (cells) => {
+    const c = cells.slice(0, colCount);
+    while (c.length < colCount) c.push('');
+    return c;
+  };
+  const escCell = (s) => s.replace(/\|/g, '\\|').trim();
+  const header = pad(span[0].cells).map(escCell);
+  const body = span.slice(1).map(r => pad(r.cells).map(escCell));
+
+  const lines = [];
+  lines.push('| ' + header.join(' | ') + ' |');
+  lines.push('| ' + header.map(() => '---').join(' | ') + ' |');
+  body.forEach(r => lines.push('| ' + r.join(' | ') + ' |'));
+  return lines.join('\n');
+}
+
+/* ============================================================
+   LIGHTWEIGHT MARKDOWN -> HTML RENDERER (preview only)
+   ============================================================ */
+function renderInline(text){
+  let t = escapeHtml(text);
+  t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+  t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  t = t.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  t = t.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  return t;
+}
+
+function renderPreview(markdown){
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  let html = '';
+  let i = 0;
+  let listStack = []; // { type: 'ul'|'ol', html: [] }
+
+  const closeLists = () => {
+    while (listStack.length){
+      const l = listStack.pop();
+      html += `<${l.type}>${l.items.join('')}</${l.type}>`;
+    }
+  };
+
+  while (i < lines.length){
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed){ closeLists(); i++; continue; }
+
+    // table
+    if (/^\|.*\|$/.test(trimmed) && i + 1 < lines.length && /^\|[\s:\-|]+\|$/.test(lines[i+1].trim())){
+      closeLists();
+      const headerCells = trimmed.slice(1, -1).split('|').map(c => c.trim());
+      let tbl = '<table><thead><tr>' + headerCells.map(c => `<th>${renderInline(c)}</th>`).join('') + '</tr></thead><tbody>';
+      i += 2;
+      while (i < lines.length && /^\|.*\|$/.test(lines[i].trim())){
+        const cells = lines[i].trim().slice(1, -1).split('|').map(c => c.trim());
+        tbl += '<tr>' + cells.map(c => `<td>${renderInline(c)}</td>`).join('') + '</tr>';
+        i++;
+      }
+      tbl += '</tbody></table>';
+      html += tbl;
+      continue;
+    }
+
+    // headings
+    const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+    if (headingMatch){
+      closeLists();
+      const level = headingMatch[1].length;
+      html += `<h${level}>${renderInline(headingMatch[2])}</h${level}>`;
+      i++; continue;
+    }
+
+    // horizontal rule
+    if (/^---+$/.test(trimmed)){
+      closeLists();
+      html += '<hr/>';
+      i++; continue;
+    }
+
+    // unordered list
+    const ulMatch = line.match(/^(\s*)-\s+(.*)$/);
+    if (ulMatch){
+      const indented = ulMatch[1].length >= 2;
+      const depth = indented ? 1 : 0;
+      while (listStack.length > depth + 1) { const l = listStack.pop(); html += `<${l.type}>${l.items.join('')}</${l.type}>`; }
+      if (!listStack[depth] || listStack[depth].type !== 'ul'){
+        listStack[depth] = { type: 'ul', items: [] };
+      }
+      listStack[depth].items.push(`<li>${renderInline(ulMatch[2])}</li>`);
+      listStack.length = depth + 1;
+      i++; continue;
+    }
+
+    // ordered list
+    const olMatch = line.match(/^(\s*)(\d+)\.\s+(.*)$/);
+    if (olMatch){
+      const depth = 0;
+      if (!listStack[depth] || listStack[depth].type !== 'ol'){
+        listStack[depth] = { type: 'ol', items: [] };
+      }
+      listStack[depth].items.push(`<li>${renderInline(olMatch[3])}</li>`);
+      listStack.length = depth + 1;
+      i++; continue;
+    }
+
+    // paragraph
+    closeLists();
+    html += `<p>${renderInline(trimmed)}</p>`;
+    i++;
+  }
+  closeLists();
+  mdPreview.innerHTML = html || '<div class="empty-state"><p>Nothing to preview yet.</p></div>';
+}
+
+/* ============================================================
+   TABS
+   ============================================================ */
+tabBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    tabBtns.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    Object.values(panels).forEach(p => p.classList.remove('active'));
+    panels[btn.dataset.tab].classList.add('active');
+  });
+});
+
+/* live update: editing markdown re-renders preview */
+mdEditor.addEventListener('input', () => {
+  currentMarkdown = mdEditor.value;
+  renderPreview(currentMarkdown);
+});
+
+/* ============================================================
+   COPY / DOWNLOAD
+   ============================================================ */
+async function copyMarkdown(){
+  if (!currentMarkdown.trim()){
+    showToast('error', 'Nothing to copy', 'Convert a PDF first.');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(currentMarkdown);
+    showToast('success', 'Copied to clipboard', 'Your Markdown is ready to paste.');
+  } catch (e){
+    // fallback for older browsers / permission issues
+    const ta = document.createElement('textarea');
+    ta.value = currentMarkdown;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      showToast('success', 'Copied to clipboard', 'Your Markdown is ready to paste.');
+    } catch (e2){
+      showToast('error', 'Copy failed', 'Your browser blocked clipboard access.');
+    }
+    ta.remove();
+  }
+}
+function downloadMarkdown(){
+  if (!currentMarkdown.trim()){
+    showToast('error', 'Nothing to download', 'Convert a PDF first.');
+    return;
+  }
+  const base = currentFile ? currentFile.name.replace(/\.pdf$/i, '') : 'document';
+  const blob = new Blob([currentMarkdown], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${base}.md`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast('success', 'Download started', `${base}.md is on its way.`);
+}
+copyBtn.addEventListener('click', copyMarkdown);
+copyBtn2.addEventListener('click', copyMarkdown);
+downloadBtn.addEventListener('click', downloadMarkdown);
+
+/* ============================================================
+   KEYBOARD SHORTCUTS
+   ============================================================ */
+document.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'o'){ e.preventDefault(); fileInput.click(); }
+  else if (mod && e.key.toLowerCase() === 's'){ e.preventDefault(); downloadMarkdown(); }
+  else if (mod && e.shiftKey && e.key.toLowerCase() === 'c'){ e.preventDefault(); copyMarkdown(); }
+  else if (e.key === 'Escape'){ resetAll(); }
+});
+
+/* init empty state */
+resetAll();
+</script>
+</body>
+</html>
